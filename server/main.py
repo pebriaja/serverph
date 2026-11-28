@@ -1,15 +1,16 @@
 """Aplikasi FastAPI: WebSocket multiplayer, API dashboard guru, dan penyaji frontend HTML5."""
 import json
 import logging
+import os
 import secrets
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from fastapi.middleware.cors import CORSMiddlewar
 
 from . import config as C
 from . import db
@@ -32,9 +33,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Pahlawan Smart Adventure", version=C.VERSION, lifespan=lifespan)
 
+# Domain frontend yang boleh memanggil API ini (pisahkan dengan koma). Bisa diubah lewat variabel CORS_ORIGINS.
+CORS_ORIGINS = [o.strip() for o in os.environ.get(
+    "CORS_ORIGINS",
+    "https://www.pahlawan-game.web.id,https://pahlawan-game.web.id",
+).split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["https://www.pahlawan-game.web.id"],
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -172,10 +178,17 @@ async def admin_export():
 
 
 # ---------------------------------------------------------------------- frontend statis
-@app.get("/guru")
-async def guru_page():
-    return FileResponse(str(C.WEB_DIR / "guru" / "index.html"))
+# Folder web/ bersifat opsional: bila frontend dihosting terpisah (Netlify dll.), backend tetap harus bisa menyala.
+if C.WEB_DIR.is_dir():
+    @app.get("/guru")
+    async def guru_page():
+        return FileResponse(str(C.WEB_DIR / "guru" / "index.html"))
 
+    # Harus paling akhir: melayani index.html, js, css, ikon, manifest PWA, dan service worker.
+    app.mount("/", StaticFiles(directory=str(C.WEB_DIR), html=True), name="web")
+else:
+    log.warning("Folder web/ tidak ditemukan; backend berjalan tanpa penyaji frontend.")
 
-# Harus paling akhir: melayani index.html, js, css, ikon, manifest PWA, dan service worker.
-app.mount("/", StaticFiles(directory=str(C.WEB_DIR), html=True), name="web")
+    @app.get("/")
+    async def root():
+        return {"ok": True, "app": "Pahlawan Smart Adventure", "version": C.VERSION}
